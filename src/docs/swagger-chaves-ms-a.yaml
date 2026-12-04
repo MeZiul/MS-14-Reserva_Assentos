@@ -1,0 +1,156 @@
+openapi: 3.0.3
+info:
+  title: WS-14 MS-A — Autenticação e Chaves de API
+  version: 1.0.0
+  description: |
+    Especificação reduzida, baseada nas rotas existentes do MS-A.
+    Criação e revogação de chaves exigem sessão BetterAuth.
+    O segredo da chave é retornado apenas durante sua criação.
+servers:
+  - url: http://localhost:3000
+    description: MS-A local (ajuste a porta conforme APP_PORT)
+tags:
+  - name: Autenticação
+  - name: Chaves de API
+paths:
+  /api/auth/sign-in/email:
+    post:
+      tags: [Autenticação]
+      summary: Entrar com email e senha
+      operationId: loginUsuario
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+            example:
+              email: usuario@example.com
+              password: SUA_SENHA
+      responses:
+        '200':
+          description: Login concluído; sessão fornecida pelo BetterAuth em cookie
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+              description: Cookie de sessão
+        '400': { description: Requisição inválida }
+        '401': { description: Credenciais inválidas }
+  /api/auth/get-session:
+    get:
+      tags: [Autenticação]
+      summary: Consultar sessão atual
+      operationId: consultarSessao
+      security:
+        - betterAuthCookie: []
+      responses:
+        '200':
+          description: Objeto de sessão ou null quando não autenticado
+          content:
+            application/json:
+              schema:
+                type: object
+                nullable: true
+                additionalProperties: true
+  /v1/chaves:
+    post:
+      tags: [Chaves de API]
+      summary: Criar chave de API
+      description: Exige cookie de sessão BetterAuth. O campo chave é retornado somente nesta resposta.
+      operationId: criarChaveApi
+      security:
+        - betterAuthCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriarChave'
+            example:
+              nome: MS-B GraphQL - Desenvolvimento
+              escopo: LEITURA
+      responses:
+        '201':
+          description: Chave criada; guarde o campo chave em local seguro
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChaveCriada'
+        '401': { description: Sessão ausente ou inválida }
+        '422': { description: Dados inválidos }
+    get:
+      tags: [Chaves de API]
+      summary: Listar chaves do usuário
+      description: Retorna metadados, nunca o segredo nem o hash da chave.
+      operationId: listarChavesApi
+      security:
+        - betterAuthCookie: []
+      responses:
+        '200':
+          description: Chaves encontradas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChaveApi'
+        '401': { description: Sessão ausente ou inválida }
+  /v1/chaves/{id}:
+    delete:
+      tags: [Chaves de API]
+      summary: Revogar chave de API
+      operationId: revogarChaveApi
+      security:
+        - betterAuthCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Chave revogada }
+        '401': { description: Sessão ausente ou inválida }
+        '404': { description: Chave não encontrada ou já revogada }
+components:
+  securitySchemes:
+    betterAuthCookie:
+      type: apiKey
+      in: cookie
+      name: better-auth.session_token
+      description: O nome exato do cookie pode variar conforme configuração BetterAuth e ambiente.
+  schemas:
+    CriarChave:
+      type: object
+      additionalProperties: false
+      required: [nome]
+      properties:
+        nome: { type: string, minLength: 3, maxLength: 100 }
+        escopo:
+          type: string
+          enum: [LEITURA, LEITURA_ESCRITA]
+          default: LEITURA
+    ChaveApi:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nome: { type: string }
+        prefixo: { type: string }
+        escopo: { type: string, enum: [LEITURA, LEITURA_ESCRITA] }
+        ativa: { type: boolean }
+        criadoEm: { type: string, format: date-time }
+        ultimoUsoEm: { type: string, format: date-time, nullable: true }
+        revogadaEm: { type: string, format: date-time, nullable: true }
+    ChaveCriada:
+      allOf:
+        - $ref: '#/components/schemas/ChaveApi'
+        - type: object
+          required: [chave]
+          properties:
+            chave:
+              type: string
+              description: Segredo ws14_... retornado somente nesta operação

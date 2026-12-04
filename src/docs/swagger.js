@@ -5,32 +5,71 @@ import { dirname, join } from "node:path";
 import YAML from "yaml";
 import swaggerUi from "swagger-ui-express";
 
-// Identifica a localização deste arquivo
+// Diretório das especificações OpenAPI.
 const diretorioAtual = dirname(fileURLToPath(import.meta.url));
 
-// Monta o caminho do arquivo YAML
 const caminhoOpenApi = join(diretorioAtual, "openapi.yaml");
 
-// Lê o conteúdo do arquivo
-const conteudoYaml = readFileSync(caminhoOpenApi, "utf8");
+const caminhoOpenApiChaves = join(diretorioAtual, "swagger-chaves-ms-a.yaml");
 
-// Converte o YAML para um objeto JavaScript
-const especificacao = YAML.parse(conteudoYaml);
+// Carrega e interpreta uma especificação YAML.
+function carregarEspecificacao(caminho) {
+    const conteudo = readFileSync(caminho, "utf8");
+    return YAML.parse(conteudo);
+}
 
-// Registra a documentação OpenAPI na aplicação Express
+// Configurações compartilhadas das interfaces Swagger.
+function criarConfiguracao(titulo) {
+    return {
+        explorer: true,
+        customSiteTitle: titulo,
+        swaggerOptions: {
+            persistAuthorization: true,
+            displayRequestDuration: true,
+            filter: true,
+            tryItOutEnabled: true
+        }
+    };
+}
+
 export function registrarSwagger(app) {
-    // Disponibiliza o arquivo YAML original
+    const especificacao = carregarEspecificacao(caminhoOpenApi);
+
+    const especificacaoChaves = carregarEspecificacao(caminhoOpenApiChaves);
+
+    // =====================================================
+    // ESPECIFICAÇÕES OPENAPI
+    // =====================================================
+
     app.get("/openapi.yaml", (_req, res) => {
-        return res.type("application/yaml").sendFile(caminhoOpenApi);
+        return res
+            .type("application/yaml")
+            .sendFile(caminhoOpenApi);
     });
 
-    // Disponibiliza a interface Swagger UI
+    app.get("/openapi-chaves.yaml", (_req, res) => {
+        return res
+            .type("application/yaml")
+            .sendFile(caminhoOpenApiChaves);
+    });
+
+    // =====================================================
+    // SWAGGER - GERENCIAMENTO DE CHAVES
+    // =====================================================
+
+    app.use(
+        "/docs/chaves",
+        swaggerUi.serveFiles(especificacaoChaves),
+        swaggerUi.setup(especificacaoChaves, criarConfiguracao("WS-14 | Gerenciamento de Chaves"))
+    );
+
+    // =====================================================
+    // SWAGGER - API COMPLETA
+    // =====================================================
+
     app.use(
         "/docs",
-        swaggerUi.serve,
-        swaggerUi.setup(especificacao, {
-            explorer: true,
-            customSiteTitle: "WS-14 | API REST"
-        })
+        swaggerUi.serveFiles(especificacao),
+        swaggerUi.setup(especificacao, criarConfiguracao("WS-14 | API de Reserva de Assentos"))
     );
 }
