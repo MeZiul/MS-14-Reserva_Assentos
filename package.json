@@ -14,7 +14,14 @@
     "prisma:seed": "node prisma/seed.js",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "script:compradores": "node src/scripts/criar-compradores-teste.js",
+    "script:auth-sessao": "node src/scripts/criar-sessao-autenticacao-teste.js",
+    "script:promotor": "node src/scripts/promover-promotor-teste.js",
+    "script:listar-sessoes": "node src/scripts/listar-sessoes.js",
+    "script:listar-assentos": "node src/scripts/listar-assentos.js",
+    "script:concorrencia": "node src/scripts/concorrencia.js",
+    "script:atomicidade": "node src/scripts/atomicidade-multiplos.js"
   },
   "repository": {
     "type": "git",

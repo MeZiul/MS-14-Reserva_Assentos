@@ -33,6 +33,54 @@ function respostaReserva(reserva) {
     };
 }
 
+async function registrarEventoOutbox(tx, { tipo, reserva, sessaoId }) {
+    const sessao = await tx.sessao.findUnique({
+        where: { id: sessaoId },
+        select: {
+            id: true,
+            mapa: {
+                select: {
+                    localId: true
+                }
+            }
+        }
+    });
+
+    if (!sessao) {
+        throw new Error("Sessão não encontrada para registrar o evento.");
+    }
+
+    const localId = sessao.mapa.localId;
+
+    const assentos = reserva.assentosAtuais.map((item) => ({
+        id: item.assentoId,
+        setorId: item.assento.setorId,
+        setor: item.assento.setor.nome,
+        fileira: item.assento.fileira,
+        numero: item.assento.numero
+    }));
+
+    await tx.eventoOutbox.create({
+        data: {
+            tipo,
+            sessaoId,
+            localId,
+            chaveDedupe: `${tipo}:${reserva.id}`,
+            payload: {
+                reservaId: reserva.id,
+                bloqueioId: reserva.bloqueioOrigemId,
+                compradorId: reserva.compradorId,
+                sessaoId,
+                localId,
+                valorTotal: Number(reserva.valorTotal),
+                referenciaPagamento: reserva.referenciaPagamento,
+                confirmadaEm: reserva.confirmadaEm,
+                assentos
+            }
+        }
+    });
+}
+
 export async function confirmarReserva(bloqueioId, compradorId, dados, chaveIdempotencia) {
     return reservasRepository.executarTransacao(async (tx) => {
         // Primeiro localiza o bloqueio para identificar a sessão.
@@ -124,6 +172,8 @@ export async function confirmarReserva(bloqueioId, compradorId, dados, chaveIdem
         await reservasRepository.incrementarVersaoSessao(tx, bloqueio.sessaoId);
 
         const reserva = await reservasRepository.buscarReserva(tx, reservaCriada.id, compradorId);
+
+        await registrarEventoOutbox(tx, { tipo: "RESERVA_CONFIRMADA", reserva, sessaoId: bloqueio.sessaoId });
 
         return respostaReserva(reserva);
     });
