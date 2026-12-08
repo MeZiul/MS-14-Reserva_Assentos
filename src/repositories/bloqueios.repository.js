@@ -144,6 +144,7 @@ export const bloqueiosRepository = {
       }
     });
 
+    await this.incrementarVersaoSessao(tx, sessaoId);
     return ids.length;
   },
 
