@@ -106,7 +106,7 @@ export const bloqueiosRepository = {
     return resultado.count;
   },
 
-  // Libera bloqueios que ultrapassaram o prazo de expiração
+  // Libera bloqueios vencidos e registra os eventos na Outbox
   async liberarExpirados(tx, sessaoId, agora) {
     const expirados = await tx.bloqueio.findMany({
       where: {
@@ -114,13 +114,43 @@ export const bloqueiosRepository = {
         situacao: SITUACAO_BLOQUEIO.ATIVO,
         expiraEm: { lte: agora }
       },
-      select: { id: true }
+      select: {
+        id: true,
+        expiraEm: true
+      }
     });
 
     if (expirados.length === 0) return 0;
 
     const ids = expirados.map((item) => item.id);
 
+    const sessao = await tx.sessao.findUniqueOrThrow({
+      where: { id: sessaoId },
+      select: {
+        mapa: {
+          select: {
+            localId: true
+          }
+        }
+      }
+    });
+
+    const localId = sessao.mapa.localId;
+
+    // Captura os assentos antes de remover o vínculo
+    const assentos = await tx.assentoSessao.findMany({
+      where: {
+        sessaoId,
+        estado: ESTADO_ASSENTO.BLOQUEADO,
+        bloqueioAtualId: { in: ids }
+      },
+      select: {
+        assentoId: true,
+        bloqueioAtualId: true
+      }
+    });
+
+    // Libera os assentos
     await tx.assentoSessao.updateMany({
       where: {
         sessaoId,
@@ -134,6 +164,7 @@ export const bloqueiosRepository = {
       }
     });
 
+    // Atualiza a situação dos bloqueios
     await tx.bloqueio.updateMany({
       where: {
         id: { in: ids },
@@ -144,7 +175,34 @@ export const bloqueiosRepository = {
       }
     });
 
-    await this.incrementarVersaoSessao(tx, sessaoId);
+    // Incrementa a versão lógica da sessão
+    const sessaoAtualizada =
+      await this.incrementarVersaoSessao(tx, sessaoId);
+
+    // Registra um evento para cada bloqueio expirado
+    await tx.eventoOutbox.createMany({
+      data: expirados.map((bloqueio) => ({
+        tipo: "BLOQUEIO_EXPIRADO",
+        sessaoId,
+        localId,
+        chaveDedupe: `BLOQUEIO_EXPIRADO:${bloqueio.id}`,
+        payload: {
+          bloqueioId: bloqueio.id,
+          sessaoId,
+          localId,
+          situacao: SITUACAO_BLOQUEIO.EXPIRADO,
+          expiraEm: bloqueio.expiraEm.toISOString(),
+          processadoEm: agora.toISOString(),
+          versaoSessao: sessaoAtualizada.versao,
+          assentos: assentos.filter((item) =>
+            item.bloqueioAtualId === bloqueio.id
+          ).map((item) => item.assentoId)
+        }
+      })),
+
+      skipDuplicates: true
+    });
+
     return ids.length;
   },
 
